@@ -1,0 +1,24 @@
+kind = "mobile"
+previewPath = "/stepout/"
+title = "StepOut"
+description = "A personal exploration journal that recommends three nearby places, helps users record visits with photos and memories, and unlocks new discoveries over time."
+version = "1.0.0"
+id = "artifacts/stepout"
+router = "expo-domain"
+
+[[services]]
+name = "expo"
+ensurePreviewReachable = "/status"
+paths = [ "/stepout/" ]
+localPort = 20209
+
+[services.development]
+run = "pnpm --filter @workspace/stepout run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/stepout", "run", "build" ]
+run = [ "pnpm", "--filter", "@workspace/stepout", "run", "serve" ]
+
+[services.env]
+PORT = "20209"
+BASE_PATH = "/stepout/"
