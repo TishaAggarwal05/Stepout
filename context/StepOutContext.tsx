@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 import * as Location from 'expo-location';
 import {
@@ -100,27 +100,38 @@ export function StepOutProvider({ children }: { children: ReactNode }) {
 
   const requestLocation = async () => {
     setLocationError(null);
-    const shouldContinue = await new Promise<boolean>((resolve) => {
-      Alert.alert('Allow location access?', getLocationPermissionMessage(), [
-        { text: 'Not now', style: 'cancel', onPress: () => resolve(false) },
-        { text: 'Continue', onPress: () => resolve(true) },
-      ]);
-    });
+    const shouldContinue = Platform.OS === 'web'
+      ? true
+      : await new Promise<boolean>((resolve) => {
+          Alert.alert('Allow location access?', getLocationPermissionMessage(), [
+            { text: 'Not now', style: 'cancel', onPress: () => resolve(false) },
+            { text: 'Continue', onPress: () => resolve(true) },
+          ]);
+        });
     if (!shouldContinue) return false;
-    const result = await requestCurrentCoordinates();
-    if (!result.coordinates) {
+    try {
+      const result = await requestCurrentCoordinates();
+      if (!result.coordinates) {
+        setLocationError(
+          result.permission === Location.PermissionStatus.DENIED
+            ? 'Location access was denied. Choose a place manually to discover nearby places.'
+            : 'We could not retrieve your current location.',
+        );
+        return false;
+      }
+      await persist({
+        coordinates: result.coordinates,
+        baseLocation: 'Current location',
+      });
+      return true;
+    } catch (error) {
       setLocationError(
-        result.permission === Location.PermissionStatus.DENIED
-          ? 'Location access was denied. Choose a place manually to discover nearby places.'
+        error instanceof Error
+          ? error.message
           : 'We could not retrieve your current location.',
       );
       return false;
     }
-    await persist({
-      coordinates: result.coordinates,
-      baseLocation: 'Current location',
-    });
-    return true;
   };
 
   const setManualLocation = async (query: string) => {

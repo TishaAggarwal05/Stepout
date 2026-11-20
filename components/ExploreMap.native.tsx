@@ -12,47 +12,49 @@ export function ExploreMap({ base, places, onPressPlace }: { base: Coordinates |
     return <View style={[styles.emptyMap, { backgroundColor: colors.secondary }]}><Text style={{ color: colors.foreground }}>Choose a location to see the map.</Text></View>;
   }
   return (
-    <MapView
-      style={styles.nativeMap}
-      region={{ ...base, latitudeDelta: 0.055, longitudeDelta: 0.055 }}
-      showsUserLocation
-    >
-      {geoapifyApiKey ? (
-        <UrlTile
-          urlTemplate={`https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=${geoapifyApiKey}`}
-          maximumZ={20}
+    <View style={styles.mapContainer}>
+      <MapView
+        style={StyleSheet.absoluteFill}
+        region={{ ...base, latitudeDelta: 0.055, longitudeDelta: 0.055 }}
+        showsUserLocation
+      >
+        {geoapifyApiKey ? (
+          <UrlTile
+            urlTemplate={`https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=${geoapifyApiKey}`}
+            maximumZ={20}
+          />
+        ) : null}
+        <Circle
+          center={base}
+          radius={1400}
+          fillColor="rgba(242,109,91,0.08)"
+          strokeColor="rgba(242,109,91,0.25)"
         />
-      ) : null}
-      <Circle
-        center={base}
-        radius={1400}
-        fillColor="rgba(242,109,91,0.08)"
-        strokeColor="rgba(242,109,91,0.25)"
-      />
-      <Marker coordinate={base} title="Your base location" pinColor={colors.foreground} />
-      {places.slice(0, 3).map((place, index) => (
-        <Marker
-          key={place.id}
-          coordinate={place.coordinate}
-          title={place.name}
-          description={place.distance}
-          pinColor={place.accent}
-          onPress={() => onPressPlace(place)}
-        >
-          <View style={[styles.nativeMarker, { backgroundColor: place.accent }]}>
-            <Text style={styles.markerText}>{index + 1}</Text>
-          </View>
-        </Marker>
-      ))}
+        <Marker coordinate={base} title="Your base location" pinColor={colors.foreground} />
+        {places.slice(0, 3).map((place, index) => (
+          <Marker
+            key={place.id}
+            coordinate={place.coordinate}
+            title={place.name}
+            description={place.distance}
+            pinColor={place.accent}
+            onPress={() => onPressPlace(place)}
+          >
+            <View style={[styles.nativeMarker, { backgroundColor: place.accent }]}>
+              <Text style={styles.markerText}>{index + 1}</Text>
+            </View>
+          </Marker>
+        ))}
+      </MapView>
       <View style={styles.attribution} pointerEvents="none">
         <Text style={styles.attributionText}>© OpenStreetMap contributors · © Geoapify</Text>
       </View>
-    </MapView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  nativeMap: { height: 290, borderRadius: 28 },
+  mapContainer: { height: 290, borderRadius: 28, overflow: 'hidden' },
   emptyMap: { height: 290, borderRadius: 28, alignItems: 'center', justifyContent: 'center', padding: 20 },
   attribution: { position: 'absolute', right: 6, bottom: 4, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.82)', paddingHorizontal: 4, paddingVertical: 2 },
   attributionText: { color: '#18352D', fontSize: 8 },
