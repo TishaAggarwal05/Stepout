@@ -126,7 +126,7 @@ export async function findNearbyPlaces(
       const categoryQuery = categorySearches[category];
       if (!categoryQuery) return [];
       const response = await fetch(
-        `https://api.geoapify.com/v2/places?categories=${encodeURIComponent(categoryQuery)}&filter=circle:${coordinates.longitude},${coordinates.latitude},5000&bias=proximity:${coordinates.longitude},${coordinates.latitude}&limit=50&apiKey=${key}`,
+        `https://api.geoapify.com/v2/places?categories=${encodeURIComponent(categoryQuery)}&filter=circle:${coordinates.longitude},${coordinates.latitude},10000&bias=proximity:${coordinates.longitude},${coordinates.latitude}&limit=50&apiKey=${key}`,
       );
       await handleApiResponse(response);
       const body = (await response.json()) as GeoapifyCollection;
@@ -142,9 +142,16 @@ export async function findNearbyPlaces(
       const longitude = feature.geometry?.coordinates?.[0];
       const latitude = feature.geometry?.coordinates?.[1];
       const id = `geoapify:${properties.place_id || properties.osm_id || properties.formatted || properties.name}`;
-      if (!longitude || !latitude || seen.has(id) || excludedIds.includes(id)) return false;
+      if (
+        typeof longitude !== 'number' ||
+        typeof latitude !== 'number' ||
+        !Number.isFinite(longitude) ||
+        !Number.isFinite(latitude) ||
+        seen.has(id) ||
+        excludedIds.includes(id)
+      ) return false;
       const distance = distanceInKilometers(coordinates, { latitude, longitude });
-      if (distance > 5) return false;
+      if (distance > 10) return false;
       seen.add(id);
       return true;
     })
@@ -159,13 +166,14 @@ export async function findNearbyPlaces(
         category: category as 'Cafes' | 'Nature' | 'Art & culture' | 'Shopping' | 'History',
         description: feature.properties.formatted || feature.properties.address_line2 || 'A nearby place worth discovering.',
         distance: formatDistance(distance),
+        distanceKm: distance,
         address: feature.properties.formatted || feature.properties.address_line2 || 'Address unavailable',
         coordinate: placeCoordinates,
         accent: accentForCategory(category),
       };
     })
     .sort((a, b) => parseDistance(a.distance) - parseDistance(b.distance))
-    .slice(0, 20);
+    .slice(0, 50);
 }
 
 export function distanceInKilometers(from: Coordinates, to: Coordinates) {

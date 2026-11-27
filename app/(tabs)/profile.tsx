@@ -1,5 +1,6 @@
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useState } from 'react';
 import { Feather } from '@expo/vector-icons';
 import { Screen } from '@/components/Screen';
 import { useStepOut } from '@/context/StepOutContext';
@@ -9,6 +10,36 @@ export default function ProfileScreen() {
   const colors = useColors();
   const router = useRouter();
   const { profile, baseLocation, preferences, journal, signOut } = useStepOut();
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+
+  const performSignOut = async () => {
+    setIsSigningOut(true);
+    setSignOutError(null);
+    try {
+      await signOut();
+      router.replace('/');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not sign out. Please try again.';
+      setSignOutError(message);
+      if (Platform.OS !== 'web') Alert.alert('Sign out failed', message);
+    } finally {
+      setIsSigningOut(false);
+    }
+  };
+
+  const confirmSignOut = () => {
+    const message = 'You can sign back in whenever you want.';
+    if (Platform.OS === 'web') {
+      if (globalThis.confirm(`Sign out? ${message}`)) void performSignOut();
+      return;
+    }
+    Alert.alert('Sign out?', message, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Sign out', style: 'destructive', onPress: () => void performSignOut() },
+    ]);
+  };
+
   return <Screen contentContainerStyle={styles.container}>
     <View style={styles.avatar}><Text style={[styles.avatarText, { color: colors.card }]}>{(profile?.displayName?.[0] ?? 'E').toUpperCase()}</Text></View>
     <Text style={[styles.name, { color: colors.foreground }]}>{profile?.displayName ?? 'Explorer'}</Text>
@@ -17,7 +48,19 @@ export default function ProfileScreen() {
     <Text style={[styles.label, { color: colors.foreground }]}>YOUR SETUP</Text>
     <Pressable onPress={() => router.push('/setup')} style={[styles.row, { backgroundColor: colors.card, borderColor: colors.border }]}><View style={[styles.rowIcon, { backgroundColor: colors.secondary }]}><Feather name="map-pin" size={17} color={colors.primary} /></View><View style={styles.rowCopy}><Text style={[styles.rowTitle, { color: colors.foreground }]}>Base location</Text><Text style={[styles.rowSub, { color: colors.mutedForeground }]}>{baseLocation}</Text></View><Feather name="chevron-right" size={18} color={colors.mutedForeground} /></Pressable>
     <Pressable onPress={() => router.push('/setup')} style={[styles.row, { backgroundColor: colors.card, borderColor: colors.border }]}><View style={[styles.rowIcon, { backgroundColor: colors.secondary }]}><Feather name="heart" size={17} color={colors.primary} /></View><View style={styles.rowCopy}><Text style={[styles.rowTitle, { color: colors.foreground }]}>Preferences</Text><Text style={[styles.rowSub, { color: colors.mutedForeground }]}>{preferences.join(' · ')}</Text></View><Feather name="chevron-right" size={18} color={colors.mutedForeground} /></Pressable>
-    <Pressable onPress={() => Alert.alert('Sign out?', 'You can sign back in whenever you want.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', style: 'destructive', onPress: async () => { await signOut(); router.replace('/'); } }])} style={styles.logout}><Feather name="log-out" size={16} color={colors.primary} /><Text style={[styles.logoutText, { color: colors.primary }]}>Sign out</Text></Pressable>
+    <Pressable
+      disabled={isSigningOut}
+      onPress={confirmSignOut}
+      style={[styles.logout, { opacity: isSigningOut ? 0.6 : 1 }]}
+    >
+      <Feather name="log-out" size={16} color={colors.primary} />
+      <Text style={[styles.logoutText, { color: colors.primary }]}>
+        {isSigningOut ? 'Signing out...' : 'Sign out'}
+      </Text>
+    </Pressable>
+    {signOutError ? (
+      <Text style={[styles.signOutError, { color: colors.destructive }]}>{signOutError}</Text>
+    ) : null}
   </Screen>;
 }
 
@@ -39,4 +82,5 @@ const styles = StyleSheet.create({
   rowSub: { fontSize: 11, marginTop: 4 },
   logout: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 20 },
   logoutText: { fontSize: 13, fontWeight: '800' },
+  signOutError: { fontSize: 12, marginTop: 10, textAlign: 'center' },
 });

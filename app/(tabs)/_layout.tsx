@@ -1,9 +1,13 @@
 import { useColors } from '@/hooks/useColors';
 import { Feather } from '@expo/vector-icons';
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
+import { useStepOut } from '@/context/StepOutContext';
 
 export default function TabLayout() {
   const colors = useColors();
+  const { profile, isReady } = useStepOut();
+  if (!isReady) return null;
+  if (!profile) return <Redirect href="/" />;
   return (
     <Tabs
       screenOptions={{
@@ -39,6 +43,19 @@ export default function TabLayout() {
           tabBarIcon: ({ color, size }) => (
             <Feather
               name="book-open"
+              color={typeof color === 'number' ? String(color) : color ?? undefined}
+              size={size}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="plans"
+        options={{
+          title: 'Plan',
+          tabBarIcon: ({ color, size }) => (
+            <Feather
+              name="heart"
               color={typeof color === 'number' ? String(color) : color ?? undefined}
               size={size}
             />

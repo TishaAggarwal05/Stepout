@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { Screen } from '@/components/Screen';
 import { Category, useStepOut } from '@/context/StepOutContext';
@@ -16,6 +16,8 @@ export default function SetupScreen() {
   const router = useRouter();
   const {
     baseLocation,
+    profile,
+    isReady,
     preferences,
     setManualLocation,
     setPreferences,
@@ -24,6 +26,8 @@ export default function SetupScreen() {
   } = useStepOut();
   const [location, setLocation] = useState(baseLocation);
   const [selected, setSelected] = useState<Category[]>(preferences);
+  if (!isReady) return null;
+  if (!profile) return <Redirect href="/" />;
 
   const toggle = (category: Category) => setSelected((current) => current.includes(category) ? current.filter((item) => item !== category) : [...current, category]);
   const save = async () => {

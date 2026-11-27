@@ -3,14 +3,27 @@ import { Alert, Platform } from 'react-native';
 import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 import * as Location from 'expo-location';
 import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signOut as firebaseSignOut,
+} from 'firebase/auth';
+import {
   Coordinates,
   findNearbyPlaces,
   geocodeLocation,
   getLocationPermissionMessage,
   requestCurrentCoordinates,
 } from '@/services/location';
+import {
+  firebaseAuth,
+  isFirebaseConfigured,
+  requireFirebaseAuth,
+} from '@/services/firebase';
 
 export type Category = 'Cafes' | 'Nature' | 'Art & culture' | 'Shopping' | 'History';
+export type PlaceRating = 1 | 2 | 3 | 4 | 5;
 
 export type Place = {
   id: string;
@@ -18,6 +31,7 @@ export type Place = {
   category: Category;
   description: string;
   distance: string;
+  distanceKm: number;
   address: string;
   coordinate: { latitude: number; longitude: number };
   accent: string;
@@ -27,6 +41,18 @@ export type JournalEntry = Place & {
   visitedAt: string;
   memory: string;
   photoUri?: string;
+  reviewRating?: PlaceRating;
+};
+
+export type JournalEntryUpdates = {
+  memory?: string;
+  photoUri?: string | null;
+  reviewRating?: PlaceRating | null;
+};
+
+export type ItineraryDay = {
+  date: string;
+  places: Place[];
 };
 
 type Profile = {
@@ -40,21 +66,32 @@ type State = {
   coordinates: Coordinates | null;
   preferences: Category[];
   journal: JournalEntry[];
+  wishlist: Place[];
+  itineraries: ItineraryDay[];
 };
 
 type StepOutContextValue = State & {
   isReady: boolean;
+  isFirebaseConfigured: boolean;
+  authError: string | null;
   isDiscovering: boolean;
   locationError: string | null;
   requestLocation: () => Promise<boolean>;
   setManualLocation: (query: string) => Promise<void>;
   refreshPlaces: () => Promise<void>;
   places: Place[];
-  signIn: (email: string) => Promise<void>;
+  signIn: (email: string, password: string) => Promise<void>;
+  createAccount: (email: string, password: string) => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
   setBaseLocation: (location: string) => Promise<void>;
   setPreferences: (preferences: Category[]) => Promise<void>;
-  completePlace: (place: Place, memory: string, photoUri?: string) => Promise<void>;
+  completePlace: (place: Place, memory: string, photoUri?: string, reviewRating?: PlaceRating) => Promise<void>;
+  updateJournalEntry: (placeId: string, updates: JournalEntryUpdates) => Promise<void>;
+  toggleWishlist: (place: Place) => Promise<void>;
+  addToItinerary: (date: string, place: Place) => Promise<void>;
+  removeFromItinerary: (date: string, placeId: string) => Promise<void>;
+  moveItineraryPlace: (date: string, placeId: string, direction: -1 | 1) => Promise<void>;
 };
 
 const STORAGE_KEY = '@stepout/state';
@@ -64,13 +101,17 @@ const DEFAULT_STATE: State = {
   coordinates: null,
   preferences: ['Cafes', 'Nature', 'Art & culture'],
   journal: [],
+  wishlist: [],
+  itineraries: [],
 };
 
 const StepOutContext = createContext<StepOutContextValue | null>(null);
 
 export function StepOutProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>(DEFAULT_STATE);
-  const [isReady, setIsReady] = useState(false);
+  const [isStorageReady, setIsStorageReady] = useState(false);
+  const [isAuthReady, setIsAuthReady] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [places, setPlaces] = useState<Place[]>([]);
   const [isDiscovering, setIsDiscovering] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
@@ -81,11 +122,41 @@ export function StepOutProvider({ children }: { children: ReactNode }) {
         if (stored) {
           const next = { ...DEFAULT_STATE, ...JSON.parse(stored) };
           if (!next.coordinates) next.baseLocation = '';
-          setState(next);
+          setState((current) => ({ ...next, profile: current.profile }));
         }
       })
       .catch(() => undefined)
-      .finally(() => setIsReady(true));
+      .finally(() => setIsStorageReady(true));
+  }, []);
+
+  useEffect(() => {
+    if (!firebaseAuth) {
+      setAuthError(
+        'Firebase Authentication is not configured. Add the required EXPO_PUBLIC_FIREBASE_* values to your environment.',
+      );
+      setIsAuthReady(true);
+      return;
+    }
+    return onAuthStateChanged(
+      firebaseAuth,
+      (user) => {
+        setState((current) => ({
+          ...current,
+          profile: user
+            ? {
+                email: user.email ?? '',
+                displayName: user.displayName || user.email?.split('@')[0] || 'Explorer',
+              }
+            : null,
+        }));
+        setAuthError(null);
+        setIsAuthReady(true);
+      },
+      (error) => {
+        setAuthError(error.message);
+        setIsAuthReady(true);
+      },
+    );
   }, []);
 
   const persist = async (changes: Partial<State>) => {
@@ -169,15 +240,45 @@ export function StepOutProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<StepOutContextValue>(() => ({
     ...state,
-    isReady,
+    isReady: isStorageReady && isAuthReady,
+    isFirebaseConfigured,
+    authError,
     isDiscovering,
     locationError,
     places,
     requestLocation,
     setManualLocation,
     refreshPlaces,
-    signIn: async (email) => persist({ profile: { email, displayName: email.split('@')[0] || 'Explorer' } }),
-    signOut: async () => persist({ profile: null }),
+    signIn: async (email, password) => {
+      setAuthError(null);
+      const credential = await signInWithEmailAndPassword(requireFirebaseAuth(), email.trim(), password);
+      setState((current) => ({
+        ...current,
+        profile: {
+          email: credential.user.email ?? email.trim(),
+          displayName: credential.user.displayName || credential.user.email?.split('@')[0] || 'Explorer',
+        },
+      }));
+    },
+    createAccount: async (email, password) => {
+      setAuthError(null);
+      const credential = await createUserWithEmailAndPassword(requireFirebaseAuth(), email.trim(), password);
+      setState((current) => ({
+        ...current,
+        profile: {
+          email: credential.user.email ?? email.trim(),
+          displayName: credential.user.displayName || credential.user.email?.split('@')[0] || 'Explorer',
+        },
+      }));
+    },
+    resetPassword: async (email) => {
+      setAuthError(null);
+      await sendPasswordResetEmail(requireFirebaseAuth(), email.trim());
+    },
+    signOut: async () => {
+      await firebaseSignOut(requireFirebaseAuth());
+      setState((current) => ({ ...current, profile: null }));
+    },
     setBaseLocation: async (baseLocation) => persist({ baseLocation }),
     setPreferences: async (preferences) => {
       await persist({ preferences });
@@ -193,13 +294,72 @@ export function StepOutProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    completePlace: async (place, memory, photoUri) => {
+    completePlace: async (place, memory, photoUri, reviewRating) => {
       if (state.journal.some((entry) => entry.id === place.id)) return;
       await persist({
-        journal: [{ ...place, visitedAt: new Date().toISOString(), memory, photoUri }, ...state.journal],
+        journal: [{ ...place, visitedAt: new Date().toISOString(), memory, photoUri, reviewRating }, ...state.journal],
       });
     },
-  }), [isDiscovering, isReady, locationError, places, state]);
+    updateJournalEntry: async (placeId, updates) => {
+      if (!state.journal.some((entry) => entry.id === placeId)) {
+        throw new Error('This journal entry could not be found.');
+      }
+      await persist({
+        journal: state.journal.map((entry) => {
+          if (entry.id !== placeId) return entry;
+          const updatedEntry = { ...entry };
+          if (updates.memory !== undefined) updatedEntry.memory = updates.memory;
+          if ('photoUri' in updates) updatedEntry.photoUri = updates.photoUri ?? undefined;
+          if ('reviewRating' in updates) updatedEntry.reviewRating = updates.reviewRating ?? undefined;
+          return updatedEntry;
+        }),
+      });
+    },
+    toggleWishlist: async (place) => {
+      const isSaved = state.wishlist.some((item) => item.id === place.id);
+      await persist({
+        wishlist: isSaved
+          ? state.wishlist.filter((item) => item.id !== place.id)
+          : [place, ...state.wishlist],
+      });
+    },
+    addToItinerary: async (date, place) => {
+      const day = state.itineraries.find((item) => item.date === date);
+      if (day?.places.some((item) => item.id === place.id)) return;
+      const updatedDay: ItineraryDay = {
+        date,
+        places: [...(day?.places ?? []), place],
+      };
+      await persist({
+        itineraries: day
+          ? state.itineraries.map((item) => item.date === date ? updatedDay : item)
+          : [...state.itineraries, updatedDay],
+      });
+    },
+    removeFromItinerary: async (date, placeId) => {
+      await persist({
+        itineraries: state.itineraries
+          .map((day) => day.date === date
+            ? { ...day, places: day.places.filter((place) => place.id !== placeId) }
+            : day)
+          .filter((day) => day.date !== date || day.places.length > 0),
+      });
+    },
+    moveItineraryPlace: async (date, placeId, direction) => {
+      const day = state.itineraries.find((item) => item.date === date);
+      if (!day) return;
+      const currentIndex = day.places.findIndex((place) => place.id === placeId);
+      const nextIndex = currentIndex + direction;
+      if (currentIndex < 0 || nextIndex < 0 || nextIndex >= day.places.length) return;
+      const updatedPlaces = [...day.places];
+      [updatedPlaces[currentIndex], updatedPlaces[nextIndex]] = [updatedPlaces[nextIndex], updatedPlaces[currentIndex]];
+      await persist({
+        itineraries: state.itineraries.map((item) => item.date === date
+          ? { ...item, places: updatedPlaces }
+          : item),
+      });
+    },
+  }), [authError, isAuthReady, isDiscovering, isStorageReady, locationError, places, state]);
 
   return <StepOutContext.Provider value={value}>{children}</StepOutContext.Provider>;
 }
