@@ -10,10 +10,12 @@ export function ExploreMap({
   base,
   places,
   onPressPlace,
+  showRoute = false,
 }: {
   base?: Coordinates | null;
   places: Place[];
   onPressPlace: (place: Place) => void;
+  showRoute?: boolean;
 }) {
   const colors = useColors();
   const mapElementRef = useRef<HTMLDivElement | null>(null);
@@ -41,7 +43,7 @@ export function ExploreMap({
     mapRef.current.invalidateSize();
 
     mapRef.current.eachLayer((layer) => {
-      if ((layer as L.Marker).getLatLng) {
+      if (layer instanceof L.Marker || layer instanceof L.CircleMarker || layer instanceof L.Polyline) {
         mapRef.current?.removeLayer(layer);
       }
     });
@@ -56,6 +58,13 @@ export function ExploreMap({
       .bindTooltip('Your base location')
       .addTo(mapRef.current);
 
+    if (showRoute && places.length) {
+      L.polyline(
+        [[base.latitude, base.longitude], ...places.map((place) => [place.coordinate.latitude, place.coordinate.longitude] as [number, number])],
+        { color: '#F26D5B', weight: 3, opacity: 0.8, dashArray: '6 7' },
+      ).addTo(mapRef.current);
+    }
+
     places.slice(0, 3).forEach((place, index) => {
       const marker = L.marker([place.coordinate.latitude, place.coordinate.longitude], {
         icon: L.divIcon({
@@ -69,7 +78,7 @@ export function ExploreMap({
         .addTo(mapRef.current!);
       marker.on('click', () => onPressPlace(place));
     });
-  }, [base, places, onPressPlace, apiKey]);
+  }, [base, places, onPressPlace, apiKey, showRoute]);
 
   useEffect(() => () => {
     mapRef.current?.remove();

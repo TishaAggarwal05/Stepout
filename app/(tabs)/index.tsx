@@ -248,9 +248,6 @@ export default function ExploreScreen() {
           </Text>
         </View>
       )}
-      <Text style={[styles.footer, { color: colors.mutedForeground }]}>
-        <Feather name="zap" size={11} /> Every visit unlocks a fresh set of places.
-      </Text>
     </Screen>
   );
 }
@@ -356,7 +353,6 @@ const styles = StyleSheet.create({
   },
   emptyTitle: { fontSize: 16, fontWeight: '800', marginTop: 12 },
   emptyText: { textAlign: 'center', fontSize: 13, lineHeight: 19, marginTop: 5 },
-  footer: { fontSize: 11, textAlign: 'center', marginTop: 17 },
   status: { fontSize: 12, textAlign: 'center', marginTop: 10 },
   error: { borderRadius: 16, padding: 12, marginTop: 10, gap: 5 },
   errorText: { fontSize: 12, lineHeight: 18 },

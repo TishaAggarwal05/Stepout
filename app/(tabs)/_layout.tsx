@@ -1,13 +1,23 @@
+import { useEffect } from 'react';
 import { useColors } from '@/hooks/useColors';
 import { Feather } from '@expo/vector-icons';
-import { Redirect, Tabs } from 'expo-router';
+import { Tabs, usePathname, useRouter } from 'expo-router';
 import { useStepOut } from '@/context/StepOutContext';
 
 export default function TabLayout() {
   const colors = useColors();
   const { profile, isReady } = useStepOut();
-  if (!isReady) return null;
-  if (!profile) return <Redirect href="/" />;
+  const pathname = usePathname();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (isReady && !profile && pathname !== '/') {
+      router.replace('/');
+    }
+  }, [isReady, pathname, profile, router]);
+
+  if (!isReady || !profile) return null;
+
   return (
     <Tabs
       screenOptions={{
@@ -56,6 +66,19 @@ export default function TabLayout() {
           tabBarIcon: ({ color, size }) => (
             <Feather
               name="heart"
+              color={typeof color === 'number' ? String(color) : color ?? undefined}
+              size={size}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="surprise"
+        options={{
+          title: 'Surprise',
+          tabBarIcon: ({ color, size }) => (
+            <Feather
+              name="zap"
               color={typeof color === 'number' ? String(color) : color ?? undefined}
               size={size}
             />

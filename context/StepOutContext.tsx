@@ -16,6 +16,7 @@ import {
   getLocationPermissionMessage,
   requestCurrentCoordinates,
 } from '@/services/location';
+import { recalculateAdventure, saveAdventureToItineraries } from '@/services/adventure';
 import {
   firebaseAuth,
   isFirebaseConfigured,
@@ -50,9 +51,37 @@ export type JournalEntryUpdates = {
   reviewRating?: PlaceRating | null;
 };
 
+export type AdventureMood = 'Relaxed' | 'Curious' | 'Creative' | 'Foodie' | 'Outdoorsy' | 'Historic';
+export type TravelMode = 'Walking' | 'Cycling' | 'Driving';
+
+export type AdventureStop = {
+  place: Place;
+  distanceFromPreviousKm: number;
+  travelMinutes: number;
+  visitMinutes: number;
+  reason: string;
+  mission: string;
+};
+
+export type AdventureItinerary = {
+  id: string;
+  createdAt: string;
+  base: Coordinates;
+  baseLabel: string;
+  title: string;
+  mood: AdventureMood;
+  durationMinutes: number;
+  travelMode: TravelMode;
+  stops: AdventureStop[];
+  totalDistanceKm: number;
+  estimatedMinutes: number;
+  budgetNote: string;
+};
+
 export type ItineraryDay = {
   date: string;
   places: Place[];
+  adventure?: AdventureItinerary;
 };
 
 type Profile = {
@@ -92,9 +121,12 @@ type StepOutContextValue = State & {
   addToItinerary: (date: string, place: Place) => Promise<void>;
   removeFromItinerary: (date: string, placeId: string) => Promise<void>;
   moveItineraryPlace: (date: string, placeId: string, direction: -1 | 1) => Promise<void>;
+  saveAdventure: (date: string, adventure: AdventureItinerary, previousDate?: string) => Promise<void>;
+  removeAdventure: (date: string) => Promise<void>;
 };
 
 const STORAGE_KEY = '@stepout/state';
+const ALL_CATEGORIES: Category[] = ['Cafes', 'Nature', 'Art & culture', 'Shopping', 'History'];
 const DEFAULT_STATE: State = {
   profile: null,
   baseLocation: '',
@@ -159,15 +191,13 @@ export function StepOutProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
-  const persist = async (changes: Partial<State>) => {
-    let persistedState: State | undefined;
+  const persist = (changes: Partial<State>) => new Promise<void>((resolve, reject) => {
     setState((current) => {
-      persistedState = { ...current, ...changes };
-      void AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(persistedState));
+      const persistedState = { ...current, ...changes };
+      void AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(persistedState)).then(resolve, reject);
       return persistedState;
     });
-    await Promise.resolve();
-  };
+  });
 
   const requestLocation = async () => {
     setLocationError(null);
@@ -214,7 +244,7 @@ export function StepOutProvider({ children }: { children: ReactNode }) {
     setLocationError(null);
     setIsDiscovering(true);
     try {
-      setPlaces(await findNearbyPlaces(result.coordinates, state.preferences, state.journal.map((entry) => entry.id)));
+      setPlaces(await findNearbyPlaces(result.coordinates, ALL_CATEGORIES, state.journal.map((entry) => entry.id)));
     } catch (error) {
       setLocationError(error instanceof Error ? error.message : 'Nearby places could not be loaded.');
     } finally {
@@ -230,7 +260,7 @@ export function StepOutProvider({ children }: { children: ReactNode }) {
     setIsDiscovering(true);
     setLocationError(null);
     try {
-      setPlaces(await findNearbyPlaces(state.coordinates, state.preferences, state.journal.map((entry) => entry.id)));
+      setPlaces(await findNearbyPlaces(state.coordinates, ALL_CATEGORIES, state.journal.map((entry) => entry.id)));
     } catch (error) {
       setLocationError(error instanceof Error ? error.message : 'Nearby places could not be loaded.');
     } finally {
@@ -286,7 +316,7 @@ export function StepOutProvider({ children }: { children: ReactNode }) {
         setIsDiscovering(true);
         setLocationError(null);
         try {
-          setPlaces(await findNearbyPlaces(state.coordinates, preferences, state.journal.map((entry) => entry.id)));
+          setPlaces(await findNearbyPlaces(state.coordinates, ALL_CATEGORIES, state.journal.map((entry) => entry.id)));
         } catch (error) {
           setLocationError(error instanceof Error ? error.message : 'Nearby places could not be loaded.');
         } finally {
@@ -329,6 +359,7 @@ export function StepOutProvider({ children }: { children: ReactNode }) {
       const updatedDay: ItineraryDay = {
         date,
         places: [...(day?.places ?? []), place],
+        ...(day?.adventure ? { adventure: day.adventure } : {}),
       };
       await persist({
         itineraries: day
@@ -339,10 +370,18 @@ export function StepOutProvider({ children }: { children: ReactNode }) {
     removeFromItinerary: async (date, placeId) => {
       await persist({
         itineraries: state.itineraries
-          .map((day) => day.date === date
-            ? { ...day, places: day.places.filter((place) => place.id !== placeId) }
-            : day)
-          .filter((day) => day.date !== date || day.places.length > 0),
+          .map((day) => {
+            if (day.date !== date) return day;
+            const places = day.places.filter((place) => place.id !== placeId);
+            const adventure = day.adventure
+              ? recalculateAdventure({
+                  ...day.adventure,
+                  stops: day.adventure.stops.filter((stop) => stop.place.id !== placeId),
+                }, day.adventure.base)
+              : undefined;
+            return { date, places, ...(adventure?.stops.length ? { adventure } : {}) };
+          })
+          .filter((day) => day.date !== date || day.places.length > 0 || day.adventure !== undefined),
       });
     },
     moveItineraryPlace: async (date, placeId, direction) => {
@@ -353,10 +392,33 @@ export function StepOutProvider({ children }: { children: ReactNode }) {
       if (currentIndex < 0 || nextIndex < 0 || nextIndex >= day.places.length) return;
       const updatedPlaces = [...day.places];
       [updatedPlaces[currentIndex], updatedPlaces[nextIndex]] = [updatedPlaces[nextIndex], updatedPlaces[currentIndex]];
+      const adventure = day.adventure
+        ? recalculateAdventure({
+            ...day.adventure,
+            stops: updatedPlaces
+              .map((place) => day.adventure!.stops.find((stop) => stop.place.id === place.id))
+              .filter((stop): stop is AdventureStop => stop !== undefined),
+          }, day.adventure.base)
+        : undefined;
       await persist({
         itineraries: state.itineraries.map((item) => item.date === date
-          ? { ...item, places: updatedPlaces }
+          ? { ...item, places: updatedPlaces, ...(adventure ? { adventure } : {}) }
           : item),
+      });
+    },
+    saveAdventure: async (date, adventure, previousDate) => {
+      await persist({
+        itineraries: saveAdventureToItineraries(state.itineraries, date, adventure, previousDate),
+      });
+    },
+    removeAdventure: async (date) => {
+      await persist({
+        itineraries: state.itineraries
+          .map((day) => {
+            if (day.date !== date) return day;
+            return { date: day.date, places: day.places };
+          })
+          .filter((day) => day.date !== date || day.places.length > 0),
       });
     },
   }), [authError, isAuthReady, isDiscovering, isStorageReady, locationError, places, state]);

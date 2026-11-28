@@ -1,11 +1,11 @@
 import { StyleSheet, Text, View } from 'react-native';
-import MapView, { Circle, Marker, UrlTile } from 'react-native-maps';
+import MapView, { Circle, Marker, Polyline, UrlTile } from 'react-native-maps';
 import { Place } from '@/context/StepOutContext';
 import { useColors } from '@/hooks/useColors';
 
 import { Coordinates } from '@/services/location';
 
-export function ExploreMap({ base, places, onPressPlace }: { base: Coordinates | null; places: Place[]; onPressPlace: (place: Place) => void }) {
+export function ExploreMap({ base, places, onPressPlace, showRoute = false }: { base: Coordinates | null; places: Place[]; onPressPlace: (place: Place) => void; showRoute?: boolean }) {
   const colors = useColors();
   const geoapifyApiKey = process.env.EXPO_PUBLIC_GEOAPIFY_API_KEY;
   if (!base) {
@@ -30,6 +30,14 @@ export function ExploreMap({ base, places, onPressPlace }: { base: Coordinates |
           fillColor="rgba(242,109,91,0.08)"
           strokeColor="rgba(242,109,91,0.25)"
         />
+        {showRoute && places.length ? (
+          <Polyline
+            coordinates={[base, ...places.map((place) => place.coordinate)]}
+            strokeColor="#F26D5B"
+            strokeWidth={3}
+            lineDashPattern={[6, 7]}
+          />
+        ) : null}
         <Marker coordinate={base} title="Your base location" pinColor={colors.foreground} />
         {places.slice(0, 3).map((place, index) => (
           <Marker
